@@ -1,166 +1,145 @@
-﻿using System;
-using System.Text;
+﻿using System.Text;
 
-using HtmlToGmi.Models;
+namespace HtmlToGmi;
 
-namespace HtmlToGmi
+/// <summary>
+///     Gemtext-aware text buffer. Ensures that:excessives
+///     - excessive new lines are collapsed
+///     - preformatted text is preserved
+///     - proper start of the line type is used (header, list, etc)
+/// </summary>
+public class GemtextBuffer
 {
-    /// <summary>
-    /// Gemtext-aware text buffer. Ensures that:excessives
-    /// - excessive new lines are collapsed
-    /// - preformatted text is preserved
-    /// - proper start of the line type is used (header, list, etc)
-    /// </summary>
-    public class GemtextBuffer
+    private string linePrefex;
+
+    private readonly StringBuilder sb;
+
+    public GemtextBuffer()
     {
-        public string Content => sb.ToString();
+        sb = new StringBuilder();
+    }
 
-        public bool HasContent => (sb.Length > 0);
+    public string Content => sb.ToString();
 
-        /// <summary>
-        /// are we are the very beginning of a line? There could still be a line prefix
-        /// </summary>
-        public bool AtLineStart
-            => !HasContent || Content.EndsWith('\n');
+    public bool HasContent => sb.Length > 0;
 
-        public bool HasLinePrefix
-            => (linePrefex != null);
+    /// <summary>
+    ///     are we are the very beginning of a line? There could still be a line prefix
+    /// </summary>
+    public bool AtLineStart
+        => !HasContent || Content.EndsWith('\n');
 
-        public bool InBlockquote { get; set; } = false;
+    public bool HasLinePrefix
+        => linePrefex != null;
 
-        private StringBuilder sb;
+    public bool InBlockquote { get; set; } = false;
 
-        private string linePrefex = null;
+    public void Reset()
+    {
+        sb.Clear();
+        linePrefex = null;
+    }
 
-        public GemtextBuffer()
+    public void SetLinePrefix(string s)
+    {
+        linePrefex = s;
+    }
+
+    public void Append(string s)
+    {
+        if (s.Contains('\n'))
         {
-            sb = new StringBuilder();
+            AppendMultiline(s);
+            return;
         }
 
-        public void Reset()
-        {
-            sb.Clear();
-            linePrefex = null;
-        }
+        HandleLinePrefix();
+        HandleBlockQuote(s);
+        sb.Append(s);
+    }
 
-        public void SetLinePrefix(string s)
-        {
-            linePrefex = s;
-        }
 
-        public void Append(string s)
+    private void AppendMultiline(string s)
+    {
+        // trying to append multiple lines. Need to break these on the \n
+        //and ensure that any prefixes needed  line start is handled properly
+        //we need to AppendLine() the first N-1 parts, and just Append() the
+        //last to avoid adding an extra new line
+        var lines = s.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+            if (i < lines.Length - 1)
+                AppendLine(lines[i]);
+            else
+                Append(lines[i]);
+    }
+
+    public void AppendLine(string s = "")
+    {
+        HandleLinePrefix();
+        HandleBlockQuote(s);
+        sb.AppendLine(s);
+    }
+
+    public void EnsureAtLineStart(bool resetPrefix = false)
+    {
+        if (resetPrefix) linePrefex = null;
+
+        if (!AtLineStart) sb.AppendLine();
+    }
+
+    /// <summary>
+    ///     returns the last line of the buffer
+    /// </summary>
+    /// <returns></returns>
+    public string GetLastLine()
+    {
+        return Content.Substring(GetLastLineStartIndex()).Trim();
+    }
+
+    private int GetLastLineStartIndex()
+    {
+        var secondToLastNewLine = Content.TrimEnd().LastIndexOf('\n');
+        if (secondToLastNewLine == -1)
+            //only 1 line in the buffer, so return the whole line
+            secondToLastNewLine = 0;
+        return secondToLastNewLine;
+    }
+
+    public void RemoveLastLine()
+    {
+        if (!Content.Contains('\n'))
         {
-            if(s.Contains('\n'))
+            Reset();
+        }
+        else
+        {
+            var index = GetLastLineStartIndex();
+            //we want all content before the last line index
+            if (index > 0)
             {
-                AppendMultiline(s);
-                return;
-            }
-
-            HandleLinePrefix();
-            HandleBlockQuote(s);
-            sb.Append(s);
-        }
-
-
-        private void AppendMultiline(string s)
-        {
-            // trying to append multiple lines. Need to break these on the \n
-            //and ensure that any prefixes needed  line start is handled properly
-            //we need to AppendLine() the first N-1 parts, and just Append() the
-            //last to avoid adding an extra new line
-            var lines = s.Split('\n');
-            for(int i=0; i < lines.Length; i++)
-            {
-                if (i < lines.Length - 1)
-                {
-                    AppendLine(lines[i]);
-                }
-                else
-                {
-                    Append(lines[i]);
-                }
-            }
-        }
-
-        public void AppendLine(string s = "")
-        {
-            HandleLinePrefix();
-            HandleBlockQuote(s);
-            sb.AppendLine(s);
-        }
-
-        public void EnsureAtLineStart(bool resetPrefix = false)
-        {
-            if(resetPrefix)
-            {
-                linePrefex = null;
-            }
-
-            if (!AtLineStart)
-            {
-                sb.AppendLine();
-            }
-        }
-
-        /// <summary>
-        /// returns the last line of the buffer
-        /// </summary>
-        /// <returns></returns>
-        public String GetLastLine()
-        {
-            return Content.Substring(GetLastLineStartIndex()).Trim();
-        }
-
-        private int GetLastLineStartIndex()
-        {
-            var secondToLastNewLine = Content.TrimEnd().LastIndexOf('\n');
-            if (secondToLastNewLine == -1)
-            {
-                //only 1 line in the buffer, so return the whole line
-                secondToLastNewLine = 0;
-            }
-            return secondToLastNewLine;
-        }
-
-        public void RemoveLastLine()
-        {
-            if (!Content.Contains('\n'))
-            {
+                var content = Content.Substring(0, index);
                 Reset();
+                sb.AppendLine(content);
             }
             else
             {
-                var index = GetLastLineStartIndex();
-                //we want all content before the last line index
-                if (index > 0)
-                {
-                    var content = Content.Substring(0, index);
-                    Reset();
-                    sb.AppendLine(content);
-                }
-                else
-                {
-                    Reset();
-                }
+                Reset();
             }
         }
+    }
 
-        private void HandleLinePrefix()
+    private void HandleLinePrefix()
+    {
+        //if we are adding something that is not whitespace, and we have a prefix
+        if (linePrefex != null)
         {
-            //if we are adding something that is not whitespace, and we have a prefix
-            if(linePrefex != null)
-            {
-                sb.Append(linePrefex);
-                linePrefex = null;
-            }
+            sb.Append(linePrefex);
+            linePrefex = null;
         }
+    }
 
-        private void HandleBlockQuote(string s)
-        {
-            if (InBlockquote && AtLineStart && s.Trim().Length > 0)
-            {
-                sb.Append(">");
-            }
-        }
+    private void HandleBlockQuote(string s)
+    {
+        if (InBlockquote && AtLineStart && s.Trim().Length > 0) sb.Append(">");
     }
 }

@@ -1,100 +1,98 @@
 ﻿using System;
 using System.Linq;
-
 using AngleSharp.Dom;
-
 using HtmlToGmi.Models;
 
-namespace HtmlToGmi.Html
+namespace HtmlToGmi.Html;
+
+/// <summary>
+///     Extracts meta data from the HTML
+/// </summary>
+public class MetaDataParser : AbstractParser
 {
-	/// <summary>
-    /// Extracts meta data from the HTML
-    /// </summary>
-	public class MetaDataParser : AbstractParser
-	{
-		IElement Head;
+    private readonly IElement head;
 
-		OpenGraphData OpenGraph;
+    private OpenGraphData openGraph;
 
-		public MetaDataParser(Uri htmlUrl, IElement head)
-			: base(htmlUrl)
-		{
-			Head = head;
-        }
+    public MetaDataParser(Uri htmlUrl, IElement head)
+        : base(htmlUrl)
+    {
+        this.head = head;
+    }
 
-		public HtmlMetaData GetMetaData()
-		{
-			if (Head != null)
-			{
-                OpenGraph = new OpenGraphData(Head);
-                return new HtmlMetaData
-				{
-					FeedUrl = FindFeedUrl(),
-					MetaTitle = GetMetaTitle(),
-
-					OpenGraphDescription = NormalizeHtmlText(OpenGraph.Description),
-					OpenGraphImage = CreateHttpUrl(OpenGraph.Image),
-					OpenGraphTitle = NormalizeHtmlText(OpenGraph.Title),
-					OpenGraphSiteName = NormalizeHtmlText(OpenGraph.SiteName),
-					OpenGraphType = NormalizeHtmlText(OpenGraph.Type).ToLower(),
-				};
-			}
-			return new HtmlMetaData();
-		}
-
-		private string GetMetaTitle()
-			=> NormalizeHtmlText(Head.QuerySelector("title")?.TextContent);
-
-		private Uri FindFeedUrl()
+    public HtmlMetaData GetMetaData()
+    {
+        if (head != null)
         {
-            var link = Head.QuerySelectorAll("link")
-                .Where(x => (x.GetAttribute("rel") == "alternate") &&
-                            x.HasAttribute("href") &&
-                            (x.GetAttribute("type") == "application/rss+xml" ||
-                             x.GetAttribute("type") == "application/atom+xml") &&
-							 !(x.GetAttribute("title") ?? "").ToLower().Contains("comment"))
-                .FirstOrDefault();
+            openGraph = new OpenGraphData(head);
+            return new HtmlMetaData
+            {
+                FeedUrl = FindFeedUrl(),
+                MetaTitle = GetMetaTitle(),
 
-			return (link != null) ?
-                CreateHttpUrl(link.GetAttribute("href")) :
-				null;
+                OpenGraphDescription = NormalizeHtmlText(openGraph.Description),
+                OpenGraphImage = CreateHttpUrl(openGraph.Image),
+                OpenGraphTitle = NormalizeHtmlText(openGraph.Title),
+                OpenGraphSiteName = NormalizeHtmlText(openGraph.SiteName),
+                OpenGraphType = NormalizeHtmlText(openGraph.Type).ToLower()
+            };
         }
 
+        return new HtmlMetaData();
+    }
 
-        private class OpenGraphData
-		{
-			public OpenGraphData(IElement head)
-			{
-				foreach(var element in head.QuerySelectorAll("meta[property]"))
+    private string GetMetaTitle()
+    {
+        return NormalizeHtmlText(head.QuerySelector("title")?.TextContent);
+    }
+
+    private Uri FindFeedUrl()
+    {
+        var link = head.QuerySelectorAll("link")
+            .Where(x => x.GetAttribute("rel") == "alternate" &&
+                        x.HasAttribute("href") &&
+                        (x.GetAttribute("type") == "application/rss+xml" ||
+                         x.GetAttribute("type") == "application/atom+xml") &&
+                        !(x.GetAttribute("title") ?? "").ToLower().Contains("comment"))
+            .FirstOrDefault();
+
+        return link != null ? CreateHttpUrl(link.GetAttribute("href")) : null;
+    }
+
+
+    private class OpenGraphData
+    {
+        public OpenGraphData(IElement head)
+        {
+            foreach (var element in head.QuerySelectorAll("meta[property]"))
+            {
+                var content = element.GetAttribute("content") ?? "";
+
+                switch (element.GetAttribute("property").ToLower())
                 {
-					string content = element.GetAttribute("content") ?? "";
-
-					switch(element.GetAttribute("property").ToLower())
-                    {
-						case "og:image":
-							Image = content;
-							break;
-						case "og:site_name":
-							SiteName = content;
-							break;
-						case "og:title":
-							Title = content;
-							break;
-						case "og:type":
-							Type = content;
-							break;
-						case "og:description":
-							Description = content;
-							break;
-                    }
+                    case "og:image":
+                        Image = content;
+                        break;
+                    case "og:site_name":
+                        SiteName = content;
+                        break;
+                    case "og:title":
+                        Title = content;
+                        break;
+                    case "og:type":
+                        Type = content;
+                        break;
+                    case "og:description":
+                        Description = content;
+                        break;
                 }
-			}
+            }
+        }
 
-			public string Title { get; set; }
-			public string Type { get; set; }
-			public string Image { get; set; }
-			public string SiteName { get; set; }
-			public string Description { get; set; }
-		}
-	}
+        public string Title { get; }
+        public string Type { get; }
+        public string Image { get; }
+        public string SiteName { get; }
+        public string Description { get; }
+    }
 }

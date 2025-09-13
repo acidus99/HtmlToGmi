@@ -1,2 +1,3 @@
 # HtmlToGmi
- Stand-alone HTML-to-Gemtext conversion library
+
+Stand-alone HTML-to-Gemtext conversion library
